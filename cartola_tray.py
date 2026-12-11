@@ -1,5 +1,5 @@
 """
-BOT CARTOLA na bandeja do Windows (icone perto do relogio).
+BOT CARTOLA na bandeja do Windows (mesmo esquema do memi_tray.py).
 
 Coloque este arquivo na MESMA pasta do bot.py e do token.txt.
 
@@ -32,7 +32,7 @@ sys.path.insert(0, str(PASTA))
 ARQ_LOG = PASTA / "cartola_tray.log"
 ARQ_BOT_LOG = PASTA / "bot.log"
 ARQ_LOGO = PASTA / "assets" / "logo-premier.png"
-PORTA_UNICA = 47654              # trava de instancia unica (troque se outro app usar a porta)
+PORTA_UNICA = 47654              # DIFERENTE do MeMi (47653), senao um bloqueia o outro
 NOME_ATALHO = "CartolaBOT.vbs"
 ATALHO_ANTIGO = "Bot Cartola.lnk"   # criado pela primeira versao (bandeja antiga)
 
@@ -129,7 +129,7 @@ except Exception:  # noqa: BLE001
           "(detalhes em cartola_tray.log)")
     sys.exit(1)
 
-estado = {"loop": None, "icone": None, "bot": None, "ok": False}
+estado = {"loop": None, "icone": None, "bot": None, "ok": False, "msg": "Iniciando...", "desde": None}
 
 
 def _fonte(tam):
@@ -161,18 +161,30 @@ IMG_ERRO = criar_imagem((200, 50, 50, 255))    # vermelho
 
 def marcar(ok, msg):
     estado["ok"] = ok
+    estado["msg"] = msg
+    estado["desde"] = time.strftime("%d/%m %H:%M") if ok else None
     ic = estado["icone"]
     if ic:
         ic.icon = IMG_OK if ok else IMG_ERRO
-        ic.title = "Bot Cartola - " + msg
+        ic.title = "Premier League IOS - " + msg
         try:
-            ic.notify(msg, "Bot Cartola")
+            ic.notify(msg, "Premier League IOS")
         except Exception:  # noqa: BLE001
             pass
 
 
-def esperar_internet(tentativas=40, pausa=3):
-    """Logo apos ligar o PC a rede pode demorar; espera ate ~2 min antes de conectar."""
+def erro_de_rede(exc):
+    """Queda de internet/DNS (vale tentar de novo), e nao erro do bot."""
+    import aiohttp
+    while exc is not None:
+        if isinstance(exc, (OSError, aiohttp.ClientError, asyncio.TimeoutError)):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def esperar_internet(tentativas=120, pausa=5):
+    """Logo apos ligar o PC a rede pode demorar; espera ate ~10 min antes de conectar."""
     for _ in range(tentativas):
         try:
             socket.create_connection(("discord.com", 443), timeout=5).close()
@@ -194,8 +206,12 @@ def rodar_bot():
 
     if not esperar_internet():
         print("Sem internet: nao foi possivel alcancar discord.com")
-        marcar(False, "Sem internet. Reinicie o bot quando a rede voltar.")
+        marcar(False, "Sem internet. Tentando de novo em 30 s.")
+        time.sleep(30)
+        reiniciar(estado["icone"])
         return
+
+    rede = {"caiu": False}
 
     async def principal():
         estado["loop"] = asyncio.get_running_loop()
@@ -203,11 +219,17 @@ def rodar_bot():
             async with cartola_bot.bot:
                 marcar(True, "Bot iniciado")
                 await cartola_bot.bot.start(cartola_bot.DISCORD_TOKEN)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
-            marcar(False, "O bot parou por erro. Veja o log.")
+            rede["caiu"] = erro_de_rede(exc)
+            marcar(False, "Sem conexao com o Discord. Tentando de novo em 30 s."
+                   if rede["caiu"] else "O bot parou por erro. Veja o log.")
 
     asyncio.run(principal())
+    if rede["caiu"]:
+        time.sleep(30)
+        reiniciar(estado["icone"])
+        return
     if estado["ok"]:
         marcar(False, "Bot parado")
 
@@ -273,6 +295,44 @@ def ver_log_bot(icone, item):
     os.startfile(ARQ_BOT_LOG if ARQ_BOT_LOG.exists() else ARQ_LOG)
 
 
+def status_painel():
+    if estado["ok"]:
+        return "#3ecf75", f"Online desde {estado['desde']}"
+    if estado["msg"] == "Iniciando...":
+        return "#f0b429", "Iniciando..."
+    return "#e05a4f", estado["msg"]
+
+
+def usar_painel(icone):
+    """Troca o menu cinza do Windows pelo painel da liga (se o painel falhar, fica o menu padrao)."""
+    try:
+        from painel_tray import Painel
+        from pystray._util import win32 as w32
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return
+    acoes = [
+        ("logs", "Logs do bot", lambda: ver_log_bot(icone, None), False),
+        ("erros", "Logs de erros", lambda: ver_log(icone, None), False),
+        ("pasta", "Abrir pasta do bot", lambda: abrir_pasta(icone, None), False),
+        None,
+        ("reiniciar", "Reiniciar", lambda: reiniciar(icone, None), False),
+        ("desligar", "Desligar", lambda: sair(icone, None), True),
+    ]
+    painel = Painel("PREMIER LEAGUE IOS", ARQ_LOGO, status_painel, acoes)
+    if not painel.ok:
+        return
+    original = icone._message_handlers[w32.WM_NOTIFY]
+
+    def ao_clicar(wparam, lparam):
+        if lparam in (w32.WM_LBUTTONUP, w32.WM_RBUTTONUP):
+            painel.mostrar()
+        else:
+            original(wparam, lparam)
+
+    icone._message_handlers[w32.WM_NOTIFY] = ao_clicar
+
+
 def main():
     global _trava_socket
     _trava_socket = socket.socket()
@@ -291,7 +351,8 @@ def main():
         pystray.MenuItem("Logs de erros", ver_log),
         pystray.MenuItem("Desligar", sair),
     )
-    estado["icone"] = pystray.Icon("cartolabot", IMG_ERRO, "Bot Cartola - iniciando...", menu)
+    estado["icone"] = pystray.Icon("cartolabot", IMG_ERRO, "Premier League IOS - iniciando...", menu)
+    usar_painel(estado["icone"])
     # o icone aparece SEMPRE, mesmo que o bot falhe ao carregar (o erro vai pro log)
     threading.Thread(target=rodar_bot, daemon=True).start()
     estado["icone"].run()          # fica aqui ate clicar em "Desligar"

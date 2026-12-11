@@ -787,7 +787,7 @@ async def on_ready():
     log.info("✅ Bot online como %s", bot.user)
     log.info("📋 Comandos: %s", [c.name for c in bot.commands])
     log.info("📂 Estado carregado: schema=%s rodada=%s última_processada=%s", state.get("schema_version"), state.get("rodada"), state.get("last_processed_round"))
-    await bot.change_presence(activity=discord.Game(name="!ajuda"))
+    await bot.change_presence(activity=discord.CustomActivity(name="𝗥.𝗜.𝗣. 𝗖𝗔𝗥𝗧𝗢𝗟𝗔 🎩"))
 
     canal = await _obter_canal()
     if state.get("restaurado_de"):

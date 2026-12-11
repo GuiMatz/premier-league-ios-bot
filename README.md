@@ -93,10 +93,14 @@ O bot gera o `state_public.json` que abastece o site da liga (projeto irmão **`
 - Sem `GITHUB_TOKEN`, gera só o arquivo local; com token, faz `GET` do `sha` e `PUT` no repositório do site.
 
 ### Bandeja do Windows
-- `cartola_tray.py` (pystray) roda o bot sem console, com ícone verde/vermelho e menu
-  **Reiniciar / Abrir pasta / Logs / Logs de erros / Desligar**.
-- Instância única por trava de socket local, espera a internet voltar após o boot e
-  `--instalar` cria a inicialização automática com o Windows.
+- `cartola_tray.py` (pystray) roda o bot sem console, com ícone verde/vermelho.
+- O clique no ícone abre um painel próprio (`painel_tray.py`, Tkinter) nas cores da liga, no lugar do
+  menu cinza do Windows: logo, status ao vivo ("Online desde..."), **Logs / Logs de erros / Abrir pasta /
+  Reiniciar / Desligar**, cantos arredondados do Windows 11 e sem botão na barra de tarefas.
+  O painel aceita tema, então dá para reaproveitar em outros bots.
+- Instância única por trava de socket local. No boot, espera até 10 min pela rede (DNS do Discord);
+  se a conexão cair por erro de rede, o bot se reinicia sozinho depois de 30 s.
+- `--instalar` cria a inicialização automática com o Windows.
 
 ## Arquitetura
 
@@ -200,6 +204,7 @@ premier-league-ios-bot/
 ├── escalacao_imagem.py       # imagem do "time mais escalado" (Pillow)
 ├── time_do_bot.py            # previsão de pontos e escalação dentro do orçamento
 ├── cartola_tray.py           # ícone na bandeja do Windows
+├── painel_tray.py            # painel temático aberto pelo ícone
 ├── lancar_rodadas.py         # lançamento manual seguro de rodadas
 ├── gerar_estatisticas.py     # regenera as estatísticas sem Discord
 ├── backend_consumer.py       # contratos offline para um futuro backend read-only
